@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AniBest — Онлайн-кинотеатр Аниме</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="header-container">
+      <a class="logo" href="#" onclick="showHome(); return false;">
+        <svg class="logo-icon" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M8 5v14l11-7z"/>
+        </svg>
+        Ani<span>Best</span>
+      </a>
+      
+      <nav class="nav">
+        <button class="nav-btn" data-type="all">Новинки</button>
+        <button class="nav-btn" data-type="ongoing">Онгоинги</button>
+        <button class="nav-btn" data-type="movie">Фильмы</button>
+        <button class="nav-btn" data-type="completed">Завершённые</button>
+        <button class="nav-btn" data-page="search">Поиск</button>
+      </nav>
+
+      <div class="search-box">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="searchInput" placeholder="Найти аниме..." autocomplete="off" />
+      </div>
+    </div>
+  </header>
+
+  <main id="root" class="main-container"></main>
+
+  <footer class="footer">
+    <div class="footer-content">
+      <p>AniBest — онлайн-кинотеатр аниме • Работает на базе AniLibria API</p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
