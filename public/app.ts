@@ -96,10 +96,46 @@ function titleOf(release: Release): string {
   return release.names.ru || release.names.en || release.names.alternative || release.alias;
 }
 
-async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+async function fetchJson<T>(url: string, timeoutMs = 30000): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  
+  try {
+    const res = await fetch(url, { 
+      signal: controller.signal,
+      headers: { 'Accept': 'application/json' }
+    });
+    
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new ApiError(
+        `HTTP ${res.status}`,
+        errorData.error || errorData.message || 'Request failed',
+        res.status
+      );
+    }
+    
+    return res.json() as Promise<T>;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new ApiError('Request timeout', 'The request took too long', 408);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// Custom error class for API errors
+class ApiError extends Error {
+  constructor(
+    message: string,
+    public userMessage: string = message,
+    public statusCode?: number
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
 }
 
 function formatTime(sec: number): string {
@@ -544,74 +580,114 @@ function boxHidden(): boolean {
 // ================= site rendering =================
 function setActiveNav(type: CatalogType | null): void {
   document.querySelectorAll<HTMLElement>('.nav-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.type === (type ?? null) || (type === null && !btn.dataset.type && !btn.dataset.page));
+    const isActive = btn.dataset.type === (type ?? null) || 
+                     (type === null && !btn.dataset.type && !btn.dataset.page);
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-current', isActive ? 'page' : 'false');
   });
 }
 
 function skeletonGrid(count: number): string {
-  return Array.from({ length: count }, () =>
-    `<div class="skeleton sk-card"><div class="sk-line"></div><div class="sk-line short"></div></div>`).join('');
+  return Array.from({ length: count }, (_, i) =>
+    `<div class="skeleton sk-card" style="animation-delay:${i * 0.05}s" role="status" aria-label="Загрузка...">
+      <div class="sk-line"></div>
+      <div class="sk-line short"></div>
+    </div>`
+  ).join('');
 }
 
 function cardHtml(it: Release): string {
   const meta = [it.type, it.year].filter(Boolean).join(' · ');
   const badge = it.latestEpisode != null && it.status === 'Онгоинг'
     ? `<span class="ep-badge">${it.latestEpisode} серия</span>` : '';
-  return `<article class="card" data-id="${it.id}" role="button" tabindex="0" style="animation-delay:${Math.random() * 0.15}s">
+  const title = escapeHtml(titleOf(it));
+  
+  return `<article class="card" data-id="${it.id}" 
+           role="button" 
+           tabindex="0" 
+           aria-label="${title}"
+           style="animation-delay:${Math.random() * 0.15}s">
     <div class="poster-wrap">
-      <img src="${posterUrl(it)}" alt="${escapeHtml(titleOf(it))}" loading="lazy" />
-      <div class="card-hover"><span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Смотреть</span></div>
+      <img src="${posterUrl(it)}" alt="${title}" loading="lazy" />
+      <div class="card-hover">
+        <span>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z"/>
+          </svg>
+          Смотреть
+        </span>
+      </div>
       ${badge}
     </div>
     <div class="info">
-      <h3>${escapeHtml(titleOf(it))}</h3>
+      <h3>${title}</h3>
       ${meta ? `<div class="meta">${escapeHtml(meta)}</div>` : ''}
     </div>
   </article>`;
 }
 
 function renderGrid(containerId: string, items: Release[]): void {
-  document.getElementById(containerId)!.innerHTML = items.map(cardHtml).join('');
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.innerHTML = items.map(cardHtml).join('');
 }
 
-function showMessage(text: string): void {
-  root.innerHTML = `<p style="color:#f66">${escapeHtml(text)}</p>`;
+function showMessage(text: string, isError = true): void {
+  root.innerHTML = `
+    <div class="message-box ${isError ? 'error' : 'info'}" role="alert">
+      <p>${escapeHtml(text)}</p>
+      <button class="btn-retry" onclick="window.location.reload()" aria-label="Попробовать снова">
+        Попробовать снова
+      </button>
+    </div>`;
 }
 
 // ---- views ----
 async function showHome(): Promise<void> {
   teardownPlayer();
   setActiveNav(null);
-  root.innerHTML = '<h1>Новые релизы</h1><div class="grid" id="grid"></div>';
+  root.innerHTML = '<h1 id="page-title">Новые релизы</h1><div class="grid" id="grid" role="list"></div>';
   document.getElementById('grid')!.innerHTML = skeletonGrid(12);
+  
   try {
-    const data = (await fetchJson('/api/updates?limit=30')) as Release[];
-    root.querySelector('h1')!.innerHTML = `Новые релизы<span class="count">${data.length}</span>`;
+    const data = await fetchJson<Release[]>('/api/updates?limit=30');
+    const titleEl = document.getElementById('page-title');
+    if (titleEl) {
+      titleEl.innerHTML = `Новые релизы<span class="count">${data.length}</span>`;
+    }
     renderGrid('grid', data);
   } catch (e) {
-    showMessage('Не удалось загрузить обновления. Проверь подключение или API.');
+    const errorMsg = e instanceof ApiError ? e.userMessage : 'Не удалось загрузить обновления';
+    showMessage(`${errorMsg}. Проверь подключение или API.`);
   }
 }
 
 async function showCatalog(type: CatalogType): Promise<void> {
   teardownPlayer();
   setActiveNav(type);
-  root.innerHTML = `<h1>${CATALOG_LABELS[type]}</h1><div class="grid" id="grid"></div>`;
+  root.innerHTML = `<h1 id="page-title">${CATALOG_LABELS[type]}</h1><div class="grid" id="grid" role="list"></div>`;
   document.getElementById('grid')!.innerHTML = skeletonGrid(12);
+  
   try {
-    const data = (await fetchJson(`/api/catalog?type=${type}&limit=30`)) as Release[];
-    root.querySelector('h1')!.innerHTML = `${CATALOG_LABELS[type]}<span class="count">${data.length}</span>`;
+    const data = await fetchJson<Release[]>(`/api/catalog?type=${type}&limit=30`);
+    const titleEl = document.getElementById('page-title');
+    if (titleEl) {
+      titleEl.innerHTML = `${CATALOG_LABELS[type]}<span class="count">${data.length}</span>`;
+    }
     renderGrid('grid', data);
   } catch (e) {
-    showMessage('Не удалось загрузить каталог.');
+    const errorMsg = e instanceof ApiError ? e.userMessage : 'Не удалось загрузить каталог';
+    showMessage(errorMsg);
   }
 }
 
 async function openTitle(idOrAlias: number | string): Promise<void> {
   teardownPlayer();
-  root.innerHTML = '<div class="page-loading"><div class="spinner"></div>Загрузка...</div>';
+  root.innerHTML = '<div class="page-loading" role="status" aria-live="polite"><div class="spinner"></div>Загрузка...</div>';
+  
   try {
-    const t = (await fetchJson(`/api/title/${encodeURIComponent(idOrAlias)}`)) as ReleaseDetail;
+    const t = await fetchJson<ReleaseDetail>(`/api/title/${encodeURIComponent(idOrAlias)}`);
+    
     if (!t || !t.id) {
       showMessage('Тайтл не найден.');
       return;
@@ -619,6 +695,7 @@ async function openTitle(idOrAlias: number | string): Promise<void> {
 
     currentTitleId = t.id;
     currentEpisodes = t.episodes;
+    
     const chips = [
       t.year ? { text: String(t.year), cls: '' } : null,
       t.type ? { text: t.type, cls: 'chip-accent' } : null,
@@ -626,31 +703,43 @@ async function openTitle(idOrAlias: number | string): Promise<void> {
       t.season ? { text: t.season, cls: '' } : null,
       t.ageRating ? { text: t.ageRating, cls: '' } : null,
     ].flatMap((c) => (c ? [c] : []));
+    
     const chipsHtml = chips.map((c) => `<span class="chip ${c.cls}">${escapeHtml(c.text)}</span>`).join('');
     const tags = t.genres.map((g) => `<span class="tag">${escapeHtml(g)}</span>`).join('');
+    
     const episodeButtons = t.episodes.length
-      ? `<div class="episode-list">${t.episodes.map((ep) =>
-          `<button class="episode-btn" data-ordinal="${ep.ordinal}" title="${escapeHtml(ep.name || `Эпизод ${ep.ordinal}`)}">` +
+      ? `<div class="episode-list" role="list" aria-label="Список эпизодов">${t.episodes.map((ep) =>
+          `<button class="episode-btn" data-ordinal="${ep.ordinal}" 
+           role="listitem"
+           title="${escapeHtml(ep.name || `Эпизод ${ep.ordinal}`)}"
+           aria-label="Эпизод ${ep.ordinal}${ep.name ? ': ' + ep.name : ''}">` +
           `<span class="ep-num">${ep.ordinal}</span>` +
           (ep.name ? `<span class="ep-name">${escapeHtml(ep.name)}</span>` : '') +
           (ep.duration ? `<span class="ep-time">${formatTime(ep.duration)}</span>` : '') +
           `</button>`).join('')}</div>`
       : '<p>Эпизоды ещё не загружены.</p>';
 
+    const titleText = escapeHtml(titleOf(t));
+    
     root.innerHTML = `
-      <div class="hero-backdrop" style="background-image: url('${posterUrl(t)}')"></div>
-      <button class="back-btn" data-back>← Назад</button>
+      <div class="hero-backdrop" style="background-image: url('${posterUrl(t)}')" aria-hidden="true"></div>
+      <button class="back-btn" data-back aria-label="Вернуться назад">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16" aria-hidden="true">
+          <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+        </svg>
+        Назад
+      </button>
       <div class="title-layout">
         <div class="poster-frame">
-          <div class="poster-glow"></div>
-          <img class="title-poster" src="${posterUrl(t)}" alt="${escapeHtml(titleOf(t))}" />
+          <div class="poster-glow" aria-hidden="true"></div>
+          <img class="title-poster" src="${posterUrl(t)}" alt="Постер аниме ${titleText}" />
         </div>
         <div class="title-info">
-          <h1>${escapeHtml(titleOf(t))}</h1>
+          <h1>${titleText}</h1>
           ${t.names.en ? `<p class="muted en">${escapeHtml(t.names.en)}</p>` : ''}
-          ${chipsHtml ? `<div class="title-meta">${chipsHtml}</div>` : ''}
-          ${t.genres.length ? `<div class="tags">${tags}</div>` : ''}
-          <div class="desc">${escapeHtml(t.description || 'Описание отсутствует.')}</div>
+          ${chipsHtml ? `<div class="title-meta" role="list" aria-label="Информация о тайтле">${chipsHtml}</div>` : ''}
+          ${t.genres.length ? `<div class="tags" role="list" aria-label="Жанры">${tags}</div>` : ''}
+          <div class="desc" aria-label="Описание">${escapeHtml(t.description || 'Описание отсутствует.')}</div>
         </div>
       </div>
       <div class="sub-block">
@@ -663,10 +752,12 @@ async function openTitle(idOrAlias: number | string): Promise<void> {
         ${playerHtml()}
       </div>
     `;
+    
     renderQualityMenu();
     setupPlayerHandlers();
   } catch (e) {
-    showMessage('Ошибка загрузки тайтла.');
+    const errorMsg = e instanceof ApiError ? e.userMessage : 'Ошибка загрузки тайтла';
+    showMessage(errorMsg);
   }
 }
 

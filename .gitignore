@@ -1,53 +1,45 @@
-# Зависимости (не нужны в Git, так как устанавливаются через npm install)
-/node_modules
-/.pnp
-.pnp.js
+```
+# Dependencies
+node_modules/
 
-# Сборка / Результирующие файлы (папки, куда собирается проект)
-/build
-/dist
-/out
-/.next
-/.nuxt
+# Build outputs
+dist/
+build/
+*.js
+*.ts
 
-# Логи ошибок и работы пакетов
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-logs
-*.log
-
-# Переменные окружения (секретные ключи, пароли, настройки базы)
+# Environment
 .env
 .env.local
-.env.development.local
-.env.test.local
-.env.production.local
-*.env.override
+*.env.*
 
-# Настройки IDE и редакторов кода
+# Editors
+.vscode/
 .idea/
-.vscode/*
-!.vscode/extensions.json
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.swp
 
-# Служебные файлы операционных систем
+# Logs
+*.log
+
+# Python cache (if any Python files exist in the project)
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Temporary files
+*.tmp
+*.swp
+*.swo
+
+# OS generated files
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
 
-# Кэш и отчеты об автотестах
-.eslintcache
-.stylelintcache
-.cache/
-/coverage
+# Coverage reports
+coverage/
+htmlcov/
+*.coverage
+
+# TypeScript specific
+*.map
+```
